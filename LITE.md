@@ -126,6 +126,11 @@ python lite/apply_scope.py
 | 生效 | 下次启动时原子切换（`assets.next` → `assets`） | 随发布包固定 |
 | 日志 | 检查结果、下载完成、切换结果都写进界面日志 | 只在不一致时提示 |
 
+- **GitHub 被劫持时的回退**（2026-11-19）：本机访问 `api.github.com` 拿到的是域名不符的
+  证书（`Hostname mismatch`），而 PyPI 正常 —— 直连永远看不到最新提交。现在按
+  「直连 → `github_mirrors` 里的镜像前缀」依次尝试；镜像只代理 `github.com`、不代理 API，
+  所以 API 全灭时改用 `github.com/<repo>/commits/<branch>.atom` 解析 sha。子模块 pin
+  拿不到时沿用本地 `modelsCommit`（模型直接复用，日志注明）。`github_mirrors: []` 关闭回退。
 - 框架版本由发布包钉住（`FRAMEWORK_PINNED = 5.6.0`）：pipeline 与 maafw 的接口是按这个版本验证的。
   拿 PyPI 最新版（当时 5.15.0）当"可更新"会永远显示红点，且没有升级入口——已改成只在
   **本地版本 ≠ 钉住版本**时提示（例如手工 pip 装过别的版本）。
@@ -212,7 +217,7 @@ AI 只用 `adb devices` 检测 `emulator-5554` 是否就绪，未就绪就请用
 
 顶部控制条从左到右为：启动时、结束后、地宫开放期、开始任务（N）、继续未完成、停止。历练类型不占顶栏，在左栏第 5 项「历练」的中栏里切换。
 
-「启动时」「结束后」两个下拉存在 `runtime/settings.json`（用户偏好），通过 `/api/settings` 读写。`lite/runtime-config.json` 只放装机配置（路径、端口、串号），程序不再写它；旧版写在 `automation` 段里的偏好会在第一次保存时自动搬到新位置。
+「启动时」「结束后」两个下拉存在 `runtime/settings.json`（用户偏好），通过 `/api/settings` 读写。`lite/runtime-config.json` 只放装机配置（路径、端口、串号、`github_mirrors`），程序不再写它；旧版写在 `automation` 段里的偏好会在第一次保存时自动搬到新位置。`github_mirrors` 是 GitHub 镜像前缀列表（默认 `ghproxy.net` / `gh-proxy.com`），直连失败后按序回退，写成 `[]` 即只用直连。
 
 **启动时**
 

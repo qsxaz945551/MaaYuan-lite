@@ -47,13 +47,21 @@ class ScopeTest(unittest.TestCase):
         self.assertIn("修为历练级别", lite["option"])
 
     def test_no_zhaoge_left_in_lite_config(self):
-        """2026-11-08 精简：朝歌相关的默认配置、隐藏项也不能留。"""
+        """2026-11-08 精简：朝歌相关的默认配置、隐藏项也不能留。
+
+        `runtime/` 是用户态目录，里面的 task-options.json 要等首次启动、
+        用户勾选过任务之后才生成（全新解压、干净迁移的机器上都没有）。
+        这里只校验存在的那一份；入库的 lite/*.json 缺失仍然算失败。
+        """
         for relative in (
             "lite/task-options.json",
             "lite/daily-profile.json",
             "runtime/task-options.json",
         ):
-            text = (ROOT / relative).read_text(encoding="utf-8")
+            path = ROOT / relative
+            if relative.startswith("runtime/") and not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
             self.assertNotIn("朝歌", text, relative)
 
     def test_en_guard_only_runs_rec(self):

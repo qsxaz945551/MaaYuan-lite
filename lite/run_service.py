@@ -1373,6 +1373,22 @@ class RunService:
                         )
                         available = True
                     if not available:
+                        # 上一项可能停在结算/准备弹窗上：白鹄 2026-11-19 领完奖励
+                        # 就停在「白鹄行动」，主界面的入口 ROI 全被遮住，第一次
+                        # 探测必然落空。先退回主界面再判一次，仍失败才认定未开放。
+                        # 已在主界面时 _recover_unknown_screen 先判后返回，成本约一帧。
+                        if self._recover_unknown_screen(session):
+                            try:
+                                available = session.probe(
+                                    probe.get("checks", []),
+                                    int(probe.get("timeout_ms", 1500)),
+                                )
+                            except Exception as error:  # noqa: BLE001
+                                self._log(
+                                    f"入口探测失败（{error}），继续执行 {name}。", "warn"
+                                )
+                                available = True
+                    if not available:
                         # 记一个 note：控制条的地宫开关是持久化的，活动结束后用户
                         # 从界面上看不出来 —— 标出来才好在下次启动前把开关关掉。
                         self._update_task(

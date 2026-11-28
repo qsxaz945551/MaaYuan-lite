@@ -101,7 +101,7 @@
    合并进各任务的 `pipeline_override`。上游资源更新后修正依然生效，也不会弄脏 `assets/`。
 5. **稳定性护栏**：`NodeRepeatGuard`（同一节点重复 120 次判卡死）、横屏/停滞检测、`agent_guard`、
    `process_guard`、日志轮转（agent 日志留 40 份、失败帧留 40 张）。
-6. **工程化**：321 项单元测试（`python devtools/run_tests.py`）、一键自检（`python app.py --selftest`）、
+6. **工程化**：331 项单元测试（`python devtools/run_tests.py`）、一键自检（`python app.py --selftest`）、
    发布脚本与发布包自检。
 
 ## 性能实测
@@ -114,6 +114,8 @@
 | Lite 0.3.16 | 796.9 – 838.9 s | 1473 – 2473 MB | 709 – 963 MB | 16.4 – 18.1% |
 
 ¹ 上游那轮「启动游戏」是关掉游戏后单独跑的（82.9 s），与 Lite 的整轮口径不同，时长仅供参考。
+0.3.17 未单独复测性能：该版本只动了资源更新的网络层与限时活动的探测归位，不涉及识别/推理路径。
+
 内存主因是识别推理的临时分配，不是泄漏；DirectML 后端偶发一次较大的分配，会把整轮均值抬高约 1 GB
 （详见 `docs/evidence/`），按 2.8 GB 上限规划即可。
 

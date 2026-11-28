@@ -6,6 +6,10 @@
   "resource_root": "",
   "agent_root": "agent",
   "interface_source": "",
+  "github_mirrors": [
+    "https://ghproxy.net/",
+    "https://gh-proxy.com/"
+  ],
   "host": "127.0.0.1",
   "port": 8765,
   "automation": {

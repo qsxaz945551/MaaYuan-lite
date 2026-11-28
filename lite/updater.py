@@ -13,11 +13,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .github_net import latest_commit
 from .source_manifest import find_manifest
 
 REPO = "syoius/MaaYuan"
 BRANCH = "v5"
-API = f"https://api.github.com/repos/{REPO}/commits?sha={BRANCH}&per_page=1"
 PYPI = "https://pypi.org/pypi/maafw/json"
 CACHE_HOURS = 6
 
@@ -27,23 +27,10 @@ CACHE_HOURS = 6
 FRAMEWORK_PINNED = "5.6.0"
 
 
-def _fetch_remote_commit(timeout: float = 3.0) -> dict[str, str]:
-    request = urllib.request.Request(
-        API,
-        headers={
-            "User-Agent": "maayuan-lite",
-            "Accept": "application/vnd.github+json",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        payload = json.load(response)
-    if not payload:
-        raise ValueError("empty response")
-    first = payload[0]
-    return {
-        "sha": str(first.get("sha", "")),
-        "date": str(first.get("commit", {}).get("committer", {}).get("date", ""))[:10],
-    }
+def _fetch_remote_commit(
+    timeout: float = 3.0, project_root: Path | None = None
+) -> dict[str, str]:
+    return latest_commit(REPO, BRANCH, timeout=timeout, project_root=project_root)
 
 
 def _fetch_pypi_version(timeout: float = 3.0) -> str:
@@ -84,7 +71,7 @@ def check_updates(project_root: Path, force: bool = False, timeout: float = 3.0)
         framework_error = cached.get("frameworkError")
     else:
         try:
-            remote = _fetch_remote_commit(timeout)
+            remote = _fetch_remote_commit(timeout, project_root)
         except Exception as exc:  # noqa: BLE001 - offline is normal
             error = f"{type(exc).__name__}: {exc}"
         try:

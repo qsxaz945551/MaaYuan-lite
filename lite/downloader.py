@@ -22,18 +22,17 @@ import json
 import shutil
 import threading
 import time
-import urllib.request
 import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from .github_net import fetch_json, latest_commit, open_url
 from .source_manifest import MANIFEST_NAME, MODEL_FILES, REQUIRED_MODELS, find_manifest
 
 REPO = "syoius/MaaYuan"
 BRANCH = "v5"
 ARCHIVE = f"https://github.com/{REPO}/archive/{{sha}}.zip"
-COMMITS = f"https://api.github.com/repos/{REPO}/commits?sha={BRANCH}&per_page=1"
 CONTENTS = f"https://api.github.com/repos/{REPO}/contents/{{path}}?ref={{sha}}"
 SUB_REPO = "MaaXYZ/MaaCommonAssets"
 RAW = "https://raw.githubusercontent.com/{repo}/{ref}/{path}"
@@ -248,7 +247,7 @@ def _run(
 def _download(project_root: Path, sha: str) -> dict[str, Any]:
     commit_date = ""
     if not sha:
-        head = _remote_head()
+        head = _remote_head(project_root)
         sha = head["sha"]
         commit_date = head["date"]
     _update(phase="archive", message="下载资源包", sha=sha)
@@ -259,12 +258,21 @@ def _download(project_root: Path, sha: str) -> dict[str, Any]:
     cache.mkdir(parents=True, exist_ok=True)
     archive = cache / f"{sha[:12]}.zip"
     if not archive.is_file():
-        _fetch(ARCHIVE.format(sha=sha), archive, retries=2)
+        _fetch(ARCHIVE.format(sha=sha), archive, retries=2, project_root=project_root)
 
     _update(phase="extract", message="解压资源包")
     _extract(archive, part)
 
-    pin = _submodule_pin(sha)
+    pin = _submodule_pin(sha, project_root)
+    if not pin:
+        # api.github.com 被劫持时取不到子模块 pin（镜像不代理 API）。退回本地
+        # manifest 的记录：模型文件照原样复用，资源更新仍能完成。日志里点明，
+        # 免得以为模型也一起升级了。
+        _, local_manifest = find_manifest(project_root)
+        if local_manifest:
+            pin = str(local_manifest.get("modelsCommit", ""))
+        if pin:
+            _update(message="未能确认模型版本，沿用本地记录")
     _update(phase="models", message="准备 OCR 模型")
     reused = _sync_models(project_root, part, pin)
 
@@ -297,13 +305,28 @@ def _download(project_root: Path, sha: str) -> dict[str, Any]:
     }
 
 
-def _fetch(url: str, target: Path, retries: int = 1, timeout: float = 120.0) -> int:
-    """Stream a URL to disk, reporting progress. Returns bytes written."""
+def _fetch(
+    url: str,
+    target: Path,
+    retries: int = 1,
+    timeout: float = 120.0,
+    project_root: Path | None = None,
+) -> int:
+    """Stream a URL to disk, reporting progress. Returns bytes written.
+
+    ``open_url`` already walks direct → mirrors; a retry replays that whole
+    order because the interception is intermittent and the direct leg often
+    recovers a second later.
+    """
     last: Exception | None = None
     for attempt in range(retries + 1):
         try:
-            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with open_url(
+                url,
+                timeout=timeout,
+                headers={"User-Agent": USER_AGENT},
+                project_root=project_root,
+            )[0] as response:
                 total = int(response.headers.get("Content-Length", "0"))
                 if total:
                     _add_total(total)
@@ -384,6 +407,7 @@ def _sync_models(project_root: Path, part: Path, pin: str) -> int:
                     RAW.format(repo=SUB_REPO, ref=pin, path=f"OCR/{model_dir}/{name}"),
                     target,
                     retries=1,
+                    project_root=project_root,
                 )
             except RuntimeError:
                 target.unlink(missing_ok=True)
@@ -395,37 +419,25 @@ def _sync_models(project_root: Path, part: Path, pin: str) -> int:
     return reused
 
 
-def _remote_head() -> dict[str, str]:
+def _remote_head(project_root: Path | None = None) -> dict[str, str]:
     """Latest commit on the tracked branch, with its commit date."""
-    request = urllib.request.Request(
-        COMMITS,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
-    )
-    with urllib.request.urlopen(request, timeout=8) as response:
-        payload = json.load(response)
-    if not payload:
-        raise RuntimeError("上游没有返回提交")
-    first = payload[0]
-    return {
-        "sha": str(first["sha"]),
-        "date": str(first.get("commit", {}).get("committer", {}).get("date", ""))[:10],
-    }
+    return latest_commit(REPO, BRANCH, timeout=8, project_root=project_root)
 
 
-def _remote_sha() -> str:
-    return _remote_head()["sha"]
+def _remote_sha(project_root: Path | None = None) -> str:
+    return _remote_head(project_root)["sha"]
 
 
-def _submodule_pin(sha: str) -> str:
+def _submodule_pin(sha: str, project_root: Path | None = None) -> str:
     """Commit the parent repo pins for MaaCommonAssets, empty when unknown."""
     url = CONTENTS.format(path="assets/MaaCommonAssets", sha=sha)
     try:
-        request = urllib.request.Request(
+        payload = fetch_json(
             url,
+            timeout=8,
             headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
+            project_root=project_root,
         )
-        with urllib.request.urlopen(request, timeout=8) as response:
-            payload = json.load(response)
         if isinstance(payload, dict):
             return str(payload.get("sha", ""))
     except Exception:  # noqa: BLE001 - offline falls back to the local pin
